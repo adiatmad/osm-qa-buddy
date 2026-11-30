@@ -91,8 +91,8 @@ The GUI's private `.qabot-runtime\` environment does not install or configure th
 1. Download the repository as a ZIP and extract it, or clone it with Git.
 2. Keep the extracted repository in a folder where your Windows account can write files.
 3. Double-click **`Launch_OSM_QA_Buddy.vbs`**.
-4. On first launch, the visible PowerShell setup downloads the official Miniforge installer, checks its SHA-256 digest, creates a private Python 3.12 environment, installs the required packages and Osmium Tool, verifies the runtime, and starts the GUI.
-5. On later launches, the bootstrap checks the existing runtime, repairs missing dependencies when possible, and starts the GUI.
+3. On first launch, the visible PowerShell setup downloads the official Miniforge installer, checks its SHA-256 digest, creates a private Python 3.12 environment, installs the required packages and Osmium Tool, verifies the runtime, and starts the GUI.
+4. On later launches, the bootstrap checks the existing runtime, repairs missing dependencies when possible, and starts the GUI.
 
 The runtime is stored inside this checkout at `.qabot-runtime\`. It does not register a global Python installation, modify Windows PATH permanently, or require administrator privileges. Keep the repository folder in place; the launcher and runtime live there.
 

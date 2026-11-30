@@ -88,11 +88,33 @@ The GUI's private `.qabot-runtime\` environment does not install or configure th
 
 ## Install and launch (Windows GUI)
 
-1. Download the repository as a ZIP and extract it, or clone it with Git.
-2. Keep the extracted repository in a folder where your Windows account can write files.
-3. Double-click **`Launch_OSM_QA_Buddy.vbs`**.
-4. On first launch, the visible PowerShell setup downloads the official Miniforge installer, checks its SHA-256 digest, creates a private Python 3.12 environment, installs the required packages and Osmium Tool, verifies the runtime, and starts the GUI.
-5. On later launches, the bootstrap checks the existing runtime, repairs missing dependencies when possible, and starts the GUI.
+### First-time installation (recommended: clone + Desktop shortcut)
+
+If Git is installed, paste this **single line into PowerShell**. It clones the repository into the current folder, creates a Desktop shortcut named **OSM QA Buddy**, and launches the app:
+
+```powershell
+git clone https://github.com/adiatmad/osm-qa-buddy.git; if ($LASTEXITCODE -eq 0) { $repo = Join-Path (Get-Location) 'osm-qa-buddy'; $launcher = Join-Path $repo 'Launch_OSM_QA_Buddy.vbs'; $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'OSM QA Buddy.lnk')); $shortcut.TargetPath = (Join-Path $env:WINDIR 'System32\wscript.exe'); $shortcut.Arguments = "`"$launcher`""; $shortcut.WorkingDirectory = $repo; $shortcut.Save(); Start-Process $shortcut.TargetPath -ArgumentList $shortcut.Arguments -WorkingDirectory $shortcut.WorkingDirectory }
+```
+
+You can clone into any folder: the shortcut stores the location of that clone. If you prefer downloading a ZIP, extract it and double-click **`Launch_OSM_QA_Buddy.vbs`** as before; the one-line shortcut setup above is for the Git clone route.
+
+### Open it next time
+
+After the first setup, simply double-click **OSM QA Buddy** on your Desktop. It points to the launcher in your cloned repository, so it opens the same installation and reuses the private runtime. **Do not move or rename the cloned repository folder** unless you recreate the shortcut.
+
+### Get updates (manual, when you want)
+
+To update the clone, paste this one line into PowerShell. It reads the repository location from your Desktop shortcut, changes to that folder, and pulls the latest version:
+
+```powershell
+$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'OSM QA Buddy.lnk')); Set-Location $shortcut.WorkingDirectory; git pull
+```
+
+If you installed from a ZIP, Git-based updates are unavailable; download and extract a newer ZIP instead.
+
+### What first launch does
+
+On first launch, the visible PowerShell setup downloads the official Miniforge installer, checks its SHA-256 digest, creates a private Python 3.12 environment, installs the required packages and Osmium Tool, verifies the runtime, and starts the GUI. On later launches, the bootstrap checks the existing runtime, repairs missing dependencies when possible, and starts the GUI.
 
 The runtime is stored inside this checkout at `.qabot-runtime\`. It does not register a global Python installation, modify Windows PATH permanently, or require administrator privileges. Keep the repository folder in place; the launcher and runtime live there.
 

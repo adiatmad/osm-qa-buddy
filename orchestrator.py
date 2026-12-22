@@ -10,6 +10,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from shapely import STRtree
 from shapely.geometry import Point, shape
 
 from preflight import normalize_task_grid_for_osmium, validate_inputs
@@ -247,26 +248,26 @@ def aggregate_errors_to_tasks(tasks_geojson_path, errors_geojson_path):
         if not coords: continue
         props = feature.get("properties", {})
         error_points.append({"point": Point(coords[0], coords[1]), "coordinates": coords, "severity": props.get("severity", "UNKNOWN"), "object_id": props.get("object_id", ""), "rule": props.get("rule", "Unknown"), "message": props.get("message", "")})
-    assigned_count = 0; unassigned = []; task_geometries = []
+    assigned_count = 0; assigned_indexes = set()
+    point_tree = STRtree([error["point"] for error in error_points])
     for task_feat in tasks_data.get("features", []):
-        task_poly = shape(task_feat["geometry"]); task_geometries.append(task_poly)
-        findings = [error for error in error_points if task_poly.covers(error["point"])]
+        indexes = sorted(point_tree.query(shape(task_feat["geometry"]), predicate="covers").tolist())
+        assigned_indexes.update(indexes)
+        findings = [error_points[index] for index in indexes]
         assigned_count += len(findings)
         error_count = sum(1 for x in findings if _normalize_severity(x["severity"]) == "ERROR")
         warning_count = sum(1 for x in findings if _normalize_severity(x["severity"]) == "WARNING")
         unique_objects = {x["object_id"] for x in findings if x["object_id"]}; rules = {x["rule"] for x in findings if x["rule"]}; unique_findings = {_finding_key(x) for x in findings}
         props = task_feat.setdefault("properties", {}); task_status = str(props.get("taskStatus") or "").strip().upper(); badimagery = task_status == "BADIMAGERY"
         props.update({"qa_task_status": task_status or "UNKNOWN", "qa_badimagery": badimagery, "qa_finding_count": len(findings), "qa_unique_finding_count": len(unique_findings), "qa_unique_osm_object_count": len(unique_objects), "qa_rules_involved": sorted(rules), "qa_error_count": error_count, "qa_warning_count": warning_count, "qa_unknown_severity_count": len(findings) - error_count - warning_count, "qa_total_issues": len(findings), "qa_priority": _priority_for_task(len(findings), len(unique_findings), len(unique_objects), badimagery)})
-    for error in error_points:
-        if not any(poly.covers(error["point"]) for poly in task_geometries): unassigned.append(error)
-    tasks_data["qa_summary"] = {"raw_josm_finding_count": len(error_points), "task_associated_finding_count": assigned_count, "unassigned_finding_count": len(unassigned), "task_associated_unique_finding_count": len({_finding_key(error) for poly in task_geometries for error in error_points if poly.covers(error["point"])}), "priority_definition": {"HIGH": "BADIMAGERY or at least 5 unique findings or 5 unique OSM objects", "MEDIUM": "2-4 unique findings or 2-4 unique OSM objects", "LOW": "1 raw finding with no HIGH/MEDIUM signal", "NONE": "No QA finding signal and not BADIMAGERY"}, "human_review_required": True}
+    tasks_data["qa_summary"] = {"raw_josm_finding_count": len(error_points), "task_associated_finding_count": assigned_count, "unassigned_finding_count": len(error_points) - len(assigned_indexes), "task_associated_unique_finding_count": len({_finding_key(error_points[index]) for index in assigned_indexes}), "priority_definition": {"HIGH": "BADIMAGERY or at least 5 unique findings or 5 unique OSM objects", "MEDIUM": "2-4 unique findings or 2-4 unique OSM objects", "LOW": "1 raw finding with no HIGH/MEDIUM signal", "NONE": "No QA finding signal and not BADIMAGERY"}, "human_review_required": True}
     summary_path = os.path.join(WORK_DIR, "task_grid_qa_summary.geojson")
     with open(summary_path, "w", encoding="utf-8") as f: json.dump(tasks_data, f, indent=2)
     badimagery_count = sum(1 for feature in tasks_data.get("features", []) if feature.get("properties", {}).get("qa_badimagery"))
     print(f"  -> BADIMAGERY tasks detected: {badimagery_count}")
     print(f"  -> Raw JOSM findings: {len(error_points)}")
     print(f"  -> Task-associated findings: {assigned_count}")
-    print(f"  -> Unassigned findings: {len(unassigned)}")
+    print(f"  -> Unassigned findings: {len(error_points) - len(assigned_indexes)}")
     print(f"  -> Final Task Grid QA Summary saved to: {summary_path}")
     return summary_path
 

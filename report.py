@@ -86,7 +86,7 @@ const errorLayer = L.geoJSON(errors, {{
   pointToLayer: (feature, latlng) => L.circleMarker(latlng, {{radius:6, color: ['ERROR','Errors'].includes(feature.properties?.severity)?'#d73027':'#fdae61', fillOpacity:0.8}}),
   onEachFeature: (feature, layer) => {{
     const p = feature.properties || {{}};
-    const link = p.josm_remote_url ? '<br><a href="'+p.josm_remote_url+'">Open in JOSM</a>' : '';
+    const link = p.josm_remote_url ? '<br><a href="'+p.josm_remote_url+'" target="_blank" rel="noopener">Open in JOSM</a>' : '';
     layer.bindPopup('<b>'+escapeHtml(p.rule||'QA issue')+'</b><br>'+escapeHtml(p.message||'')+'<br><b>Severity:</b> '+escapeHtml(p.severity||'')+link);
   }}
 }}).addTo(map);
@@ -180,6 +180,9 @@ def generate_report(errors_path, tasks_path, report_path, map_path, metadata_pat
 <h2>BADIMAGERY tasks</h2><table><thead><tr><th>Task</th><th>Status</th><th>Action</th></tr></thead><tbody>{badimagery_rows}</tbody></table>''' if badimagery_count else ''
     review_section = f'''<h2>Tasks requiring review</h2><p class="muted">This is the PM-oriented view: tasks with JOSM findings or a BADIMAGERY status. A task can appear here because of either signal, or both.</p><table><thead><tr><th>Task</th><th>Status</th><th>Raw findings</th><th>Unique findings</th><th>Unique OSM objects</th><th>Rules</th><th>Action</th></tr></thead><tbody>{review_rows or '<tr><td colspan="7">No tasks require review based on these signals.</td></tr>'}</tbody></table>'''
     duplicate_note = f'''<p class="muted">The raw QA output contains <b>{raw_finding_count}</b> finding records. <b>{unique_finding_count}</b> are unique finding instances by exact match of severity, rule, message, OSM object, and location; <b>{duplicate_finding_count}</b> are exact duplicates. Raw findings are preserved unchanged.</p>'''
+    skipped_count = int(metadata.get("josm_skipped_record_count") or 0)
+    if skipped_count:
+        duplicate_note += f'''<p class="muted"><b>{skipped_count}</b> JOSM record(s) had no location or no linked OSM object, so they are not included in these results. Check them in JOSM.</p>'''
     report = f'''<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OSM QA Buddy Report</title>
 <style>body{{font:15px Segoe UI,Arial,sans-serif;max-width:1100px;margin:0 auto;padding:28px;background:#f6f7f9;color:#202124}} h1{{margin-bottom:4px}} .muted{{color:#666}} .cards{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:20px 0}} .card{{background:white;border-radius:10px;padding:18px;box-shadow:0 1px 4px rgba(0,0,0,.1)}} .value{{font-size:28px;font-weight:700}} table{{width:100%;border-collapse:collapse;background:white}} th,td{{padding:10px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}} a.button{{display:inline-block;background:#333;color:white;text-decoration:none;padding:10px 14px;border-radius:7px;margin:10px 0}} .note{{background:white;border-left:4px solid #666;padding:12px;margin:16px 0}} .warning{{background:#fff8e1;border-left:4px solid #b7791f;padding:12px;margin:16px 0}} code{{word-break:break-all}}</style>

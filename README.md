@@ -157,6 +157,10 @@ Save the XML wherever convenient. Its filename does not need to be `validation_e
 3. Click **Finalize QA Run**.
 4. When processing finishes, use **Open Report** and **Open Map** if those outputs are available.
 
+In the map, click a finding and choose **Open in JOSM** to zoom to it. This needs JOSM running with the run's `sample.osm` open and **Remote Control** enabled in JOSM's preferences.
+
+JOSM records without a location or a linked OSM object cannot be matched to a task. QA Buddy skips them and shows how many in the log and the report.
+
 QA Buddy parses the native JOSM XML, filters findings to the supported QA scope, associates finding locations with Task Grid cells, and generates task-level outputs.
 
 The GUI remembers the latest run's Task Grid, sample, and output folder in a small local session file. Keep the input files and repository run folder available until finalization is complete.

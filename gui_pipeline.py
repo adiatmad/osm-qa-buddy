@@ -96,6 +96,9 @@ def prepare_gui_run(pbf_path, tasks_path, output_dir, project_id=None):
     output_sample = os.path.join(output_dir, "sample.osm")
     shutil.copy2(sample_path, output_sample)
     shutil.copy2(metadata_path, os.path.join(output_dir, "run_metadata.json"))
+    ready_marker = os.path.join(work_dir, "sample.osm.ready.json")
+    if os.path.isfile(ready_marker):
+        shutil.copy2(ready_marker, os.path.join(output_dir, "sample.osm.ready.json"))
     print("[+] GUI VALIDATION PREPARED")
     print(f"[+] JOSM DATASET: {output_sample}")
     print("[+] NEXT: Open the dataset in normal JOSM, run Validator, review building/highway-related results, then save the Validation errors layer as XML.")
@@ -111,18 +114,33 @@ def finalize_gui_run(tasks_path, validation_xml_path, output_dir):
     xml_path = Path(validation_xml_path)
     if not xml_path.is_file():
         raise FileNotFoundError(f"JOSM validation XML not found: {xml_path}")
+
+    # The work folder is shared, so a later prepare may have replaced its files.
+    # The copies saved in this run's own folder always take precedence.
+    run_sample = os.path.join(output_dir, "sample.osm")
+    run_metadata = os.path.join(output_dir, "run_metadata.json")
+    has_own_inputs = os.path.isfile(run_sample)
+    if has_own_inputs and not os.path.isfile(run_metadata):
+        raise RuntimeError("This run folder is incomplete (run_metadata.json is missing). Run 'prepare' again.")
     metadata_path = os.path.join(work_dir, "run_metadata.json")
+    if has_own_inputs and os.path.abspath(run_metadata) != os.path.abspath(metadata_path):
+        shutil.copy2(run_metadata, metadata_path)
     if not os.path.isfile(metadata_path):
         raise RuntimeError(
             "GUI run metadata is missing. Run 'prepare' first and use the same QABOT_WORK_DIR when finalizing."
         )
 
-    sample_path = os.path.join(work_dir, "sample.osm")
+    sample_path = run_sample if has_own_inputs else os.path.join(work_dir, "sample.osm")
     if not os.path.isfile(sample_path):
         raise RuntimeError("Prepared JOSM sample is missing. Run 'prepare' first and use the same QABOT_WORK_DIR when finalizing.")
 
     print("[+] Parsing JOSM validation XML...", flush=True)
-    raw_findings = c["parse_josm_validation_xml"](xml_path)
+    skipped: list[str] = []
+    raw_findings = c["parse_josm_validation_xml"](xml_path, skipped)
+    if skipped:
+        print(f"[!] Skipped {len(skipped)} JOSM record(s) that cannot be placed on the map:", flush=True)
+        for reason in skipped[:10]:
+            print(f"    - {reason}", flush=True)
     print(f"[+] Parsed {len(raw_findings)} raw findings. Filtering to QA targets...", flush=True)
     findings, filtered_out_count = c["filter_josm_findings"](raw_findings, sample_path)
     errors_path = os.path.join(work_dir, "qa_errors.geojson")
@@ -145,20 +163,16 @@ def finalize_gui_run(tasks_path, validation_xml_path, output_dir):
         josm_raw_finding_count=len(raw_findings),
         josm_finding_count=len(findings),
         josm_filtered_out_count=filtered_out_count,
+        josm_skipped_record_count=len(skipped),
         validation_filter="building + highway + generic tagging + duplicate nodes; address excluded",
     )
     c["generate_report"](errors_path, summary_path, report_path, map_path, metadata_path)
     print("[+] Report/map generated. Copying files to run output...", flush=True)
 
-    for name in (
-        "qa_errors.geojson",
-        "task_grid_qa_summary.geojson",
-        "sample.osm",
-        "sample.osm.ready.json",
-        "report.html",
-        "map.html",
-        "run_metadata.json",
-    ):
+    names = ["qa_errors.geojson", "task_grid_qa_summary.geojson", "report.html", "map.html", "run_metadata.json"]
+    if not has_own_inputs:
+        names += ["sample.osm", "sample.osm.ready.json"]
+    for name in names:
         src = os.path.join(work_dir, name)
         destination = os.path.join(output_dir, name)
         if os.path.exists(src) and os.path.abspath(src) != os.path.abspath(destination):
@@ -170,6 +184,7 @@ def finalize_gui_run(tasks_path, validation_xml_path, output_dir):
     print(f"[+] JOSM RAW FINDINGS: {len(raw_findings)}")
     print(f"[+] TARGET FINDINGS: {len(findings)}")
     print(f"[+] FILTERED OUT: {filtered_out_count}")
+    print(f"[+] SKIPPED (UNPLACEABLE): {len(skipped)}")
     print(f"[+] SUMMARY: {summary_path}")
     print(f"[+] REPORT: {report_path}")
     print(f"[+] MAP: {map_path}")

@@ -127,7 +127,10 @@ class QABuddyApp(tk.Tk):
         )
 
         ttk.Separator(parent).pack(fill="x", pady=16)
-        ttk.Button(parent, text="Start QA Run", style="Action.TButton", command=self.start_prepare).pack(anchor="w")
+        self.prepare_button = ttk.Button(
+            parent, text="Start QA Run", style="Action.TButton", command=self.start_prepare
+        )
+        self.prepare_button.pack(anchor="w")
 
         ttk.Label(parent, text="Current output folder:").pack(anchor="w", pady=(20, 3))
         ttk.Label(parent, textvariable=self.output_var, wraplength=650).pack(anchor="w")
@@ -176,9 +179,10 @@ class QABuddyApp(tk.Tk):
         self.final_output_label = ttk.Label(parent, textvariable=self.output_var, wraplength=650)
         self.final_output_label.pack(anchor="w")
 
-        ttk.Button(parent, text="Finalize QA Run", style="Action.TButton", command=self.start_finalize).pack(
-            anchor="w", pady=(16, 10)
+        self.finalize_button = ttk.Button(
+            parent, text="Finalize QA Run", style="Action.TButton", command=self.start_finalize
         )
+        self.finalize_button.pack(anchor="w", pady=(16, 10))
 
         links = ttk.Frame(parent)
         links.pack(fill="x")
@@ -267,7 +271,8 @@ class QABuddyApp(tk.Tk):
 
     def _set_busy(self, busy: bool) -> None:
         state = "disabled" if busy else "normal"
-        self.open_josm_button.config(state=state)
+        for button in (self.prepare_button, self.open_josm_button, self.finalize_button):
+            button.config(state=state)
 
     def _sync_output_buttons(self) -> None:
         output = Path(self.latest_run.get("output", ""))
@@ -319,7 +324,9 @@ class QABuddyApp(tk.Tk):
                 else:
                     self.after(0, lambda: messagebox.showerror("QA Buddy", f"Pipeline failed with exit code {code}."))
             except Exception as exc:
-                self.after(0, lambda: messagebox.showerror("QA Buddy", str(exc)))
+                # Python clears exc when this block ends, before the callback runs.
+                error_text = str(exc)
+                self.after(0, lambda: messagebox.showerror("QA Buddy", error_text))
             finally:
                 self.after(0, lambda: self._set_busy(False))
 

@@ -6,6 +6,7 @@ existing point-based GeoJSON finding shape used by task/grid attribution.
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -20,6 +21,19 @@ _LEVEL_TO_SEVERITY = {
 def _local_name(tag: str) -> str:
     """Return an XML tag name without a namespace, if one is present."""
     return tag.rsplit("}", 1)[-1]
+
+
+def _josm_zoom_url(object_id: str, coordinates: list[float]) -> str:
+    """Build a JOSM Remote Control link, or "" for objects not yet uploaded to OSM."""
+    match = re.fullmatch(r"(node|way|relation)/([1-9]\d*)", object_id)
+    if not match:
+        return ""
+    lon, lat = coordinates
+    buffer = 0.0003
+    return (
+        f"http://127.0.0.1:8111/zoom?left={lon - buffer}&right={lon + buffer}"
+        f"&top={lat + buffer}&bottom={lat - buffer}&select={match[1]}{match[2]}"
+    )
 
 
 def _text_value(element: ET.Element, attribute: str, default: str = "") -> str:
@@ -59,13 +73,17 @@ def _class_map(analyser: ET.Element) -> dict[str, dict[str, str]]:
     return classes
 
 
-def parse_josm_validation_xml(path: str | Path) -> list[dict]:
+def parse_josm_validation_xml(path: str | Path, skipped: list[str] | None = None) -> list[dict]:
     """Parse a JOSM ``Validation errors`` XML export.
 
     Returns one normalized finding per ``<error>`` element. All affected OSM
     primitives embedded by JOSM are retained in ``object_ids`` while
     ``object_id`` preserves the first primitive for compatibility with the
     existing QA Buddy aggregation/ranking code.
+
+    A record without a location or an affected primitive cannot be placed on
+    the task grid. Its reason is appended to ``skipped``; if no record in the
+    export is usable, the first reason is raised instead.
     """
     source = Path(path)
     if not source.is_file():
@@ -78,6 +96,7 @@ def parse_josm_validation_xml(path: str | Path) -> list[dict]:
     if _local_name(root.tag) != "analysers" or root.get("generator") != "JOSM":
         raise ValueError("Not a JOSM Validation errors XML file: expected <analysers generator='JOSM'> root")
 
+    skipped = [] if skipped is None else skipped
     findings: list[dict] = []
     seen_findings: set[tuple] = set()
     for analyser in root:
@@ -121,15 +140,11 @@ def parse_josm_validation_xml(path: str | Path) -> list[dict]:
                     message = _text_value(child, "value")
 
             if location is None:
-                raise ValueError(
-                    f"Invalid JOSM Validation errors XML: {analyser_name} error {error_number} "
-                    "is missing a valid location"
-                )
+                skipped.append(f"{analyser_name} error {error_number} is missing a valid location")
+                continue
             if not object_ids:
-                raise ValueError(
-                    f"Invalid JOSM Validation errors XML: {analyser_name} error {error_number} "
-                    "has no affected OSM primitive"
-                )
+                skipped.append(f"{analyser_name} error {error_number} has no affected OSM primitive")
+                continue
 
             finding = {
                 "severity": severity,
@@ -155,6 +170,8 @@ def parse_josm_validation_xml(path: str | Path) -> list[dict]:
                 findings.append(finding)
                 seen_findings.add(finding_key)
 
+    if skipped and not findings:
+        raise ValueError(f"Invalid JOSM Validation errors XML: no usable records; {skipped[0]}")
     return findings
 
 
@@ -179,6 +196,7 @@ def write_geojson(findings: list[dict], output_path: str | Path) -> Path:
                     "object_ids": finding["object_ids"],
                     "analyser": finding["analyser"],
                     "class_id": finding["class_id"],
+                    "josm_remote_url": _josm_zoom_url(finding["object_id"], finding["coordinates"]),
                 },
             }
         )

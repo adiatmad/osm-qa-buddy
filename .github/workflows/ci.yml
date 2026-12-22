@@ -4,6 +4,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+  schedule:
+    # Every Monday at 05:17 in Jakarta. Finds updates of other packages that break this project.
+    - cron: "17 22 * * 0"
 
 jobs:
   sanity:

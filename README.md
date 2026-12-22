@@ -163,6 +163,8 @@ JOSM records without a location or a linked OSM object cannot be matched to a ta
 
 QA Buddy parses the native JOSM XML, filters findings to the supported QA scope, associates finding locations with Task Grid cells, and generates task-level outputs.
 
+Each run is finalized from the copy of `sample.osm` in its own folder, so runs do not mix. While QA Buddy is working, the buttons that start another step are disabled.
+
 The GUI remembers the latest run's Task Grid, sample, and output folder in a small local session file. Keep the input files and repository run folder available until finalization is complete.
 
 ---
@@ -198,6 +200,8 @@ Each GUI run is stored in its own timestamped folder under `gui_runs\`. The GUI 
 | `sample.osm` | OSM dataset prepared for JOSM validation |
 | `sample.osm.ready.json` | Preparation hand-off metadata; not an OSM file |
 | `run_metadata.json` | Run inputs, validation mode/status, and processing metadata |
+
+To see real output before your first run, open the [`Result Example`](Result%20Example) folder. It holds a Nepal project from September 2026. Its ZIP file includes the report and the map; download and extract it to open them in your browser. The example was made before some later report changes, so details can look different.
 
 The most useful output for project coordination is usually **`task_grid_qa_summary.geojson`**. It lets a team inspect QA signals by task instead of treating the whole project as one undifferentiated result.
 
@@ -290,6 +294,14 @@ The GUI reports the pipeline exit code and recent log lines. Read those diagnost
 
 The button is enabled only when its corresponding `report.html` or `map.html` file exists in the active run folder. Check the finalization log and folder contents.
 
+### "Open in JOSM" on the map does nothing
+
+Start JOSM, open this run's `sample.osm`, and enable **Remote Control** in JOSM's preferences. Then click the link again. Objects that are not yet uploaded to OSM have no link.
+
+### The report says some JOSM records are not included
+
+Those records have no location or no linked OSM object, so they cannot be placed on the map. Check them in JOSM.
+
 ### There are many findings
 
 A large finding count is not automatically a failed run or proof of poor mapping. Review the finding types, affected OSM objects, and local context.
@@ -303,6 +315,13 @@ This is expected when a finding location is outside all task polygons. QA Buddy 
 ## More documentation
 
 - [JOSM GUI Validation Bridge details](docs/josm-gui-validation-bridge.md)
+
+## For developers
+
+```bash
+python -m pip install -r requirements.txt pytest
+python -m pytest -q
+```
 
 ---
 

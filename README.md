@@ -162,6 +162,16 @@ For generic geometry/topology checks, QA Buddy uses the affected OSM primitives 
 
 This filter controls what appears in QA Buddy's final findings and task summary. It does not change JOSM's validator rules or preferences.
 
+### Optional: find very large buildings
+
+The automatic version, removed on 24 December 2026, had a rule for buildings over 5,000 m², but it used a function that JOSM doesn't have. If you want this check, save these lines as `large_buildings.validator.mapcss` and add the file in JOSM under **Preferences → Data validator → Tag checker rules**. QA Buddy then keeps its findings.
+
+```css
+area:closed[building][building!=no][eval(areasize()) > 5000] {
+  throwWarning: tr("Building over 5,000 m². Check that it is one building.");
+}
+```
+
 ---
 
 ## Understand the outputs

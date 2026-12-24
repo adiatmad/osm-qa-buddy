@@ -6,22 +6,13 @@
 
 OSM QA Buddy takes an existing OSM extract and a HOT Task Grid, prepares the data for JOSM validation, and turns the saved validation findings into task-level QA outputs.
 
-The recommended workflow uses the normal **JOSM desktop Validator**. QA Buddy handles data preparation, reading JOSM's native XML export, filtering findings to the project's QA scope, associating findings with task cells, and producing reports.
+You use the normal **JOSM desktop Validator**. QA Buddy handles data preparation, reading JOSM's native XML export, filtering findings to the project's QA scope, associating findings with task cells, and producing reports.
 
 **QA Buddy does not fix OSM data, replace JOSM, or decide whether a finding is valid.**
 
 ---
 
-## Choose your workflow
-
-| Workflow | Best for | Entry point |
-|---|---|---|
-| **JOSM GUI Validation Bridge** (recommended) | Mappers and project teams who want to run the normal JOSM Validator and review findings themselves | Double-click `Launch_OSM_QA_Buddy.vbs` |
-| Legacy native/headless pipeline | Existing automated runs, regression checks, and development | `run_qa.bat` |
-
-Use the GUI bridge unless you specifically need the legacy automated pipeline. The two workflows have different setup requirements; the GUI bootstrap does not prepare the legacy Java/JOSM/Jython toolchain.
-
-## How the recommended workflow works
+## How it works
 
 ```text
 OSM PBF extract + HOT Task Grid GeoJSON
@@ -54,13 +45,11 @@ OSM PBF extract + HOT Task Grid GeoJSON
        Generate GeoJSON, report, map
 ```
 
-**JOSM is the validation engine.** QA Buddy does not duplicate JOSM's validation rules or silently run a second validator in the GUI workflow.
+**JOSM is the validation engine.** QA Buddy does not duplicate JOSM's validation rules or silently run a second validator.
 
 ---
 
 ## Requirements
-
-### Recommended GUI workflow
 
 - Windows 10/11.
 - An internet connection for the first launch and dependency setup.
@@ -69,20 +58,9 @@ OSM PBF extract + HOT Task Grid GeoJSON
 - An OSM PBF extract covering the project area.
 - The HOT Task Grid as GeoJSON.
 
-You do **not** need to install Python, Conda/Miniforge, or Osmium Tool manually for the recommended GUI workflow. The launcher prepares a private runtime for this checkout.
+You do **not** need to install Python, Conda/Miniforge, or Osmium Tool manually. The launcher prepares a private runtime for this checkout.
 
 The GUI bootstrap does **not** install Java or JOSM. It uses the Windows file association to open `sample.osm` in your existing JOSM installation.
-
-### Legacy native/headless workflow
-
-The legacy workflow has separate prerequisites:
-
-- Python 3.12 or newer.
-- A compatible Java runtime.
-- A working Osmium Tool executable.
-- The JOSM and Jython components prepared by `setup_native.py`.
-
-The GUI's private `.qabot-runtime\` environment does not install or configure this legacy toolchain.
 
 ---
 
@@ -247,25 +225,6 @@ The exporter does not depend on BetterWorkspace internals, does not upload or ed
 
 ---
 
-## Legacy native/headless workflow
-
-The older automated pipeline remains available for existing users and regression/development work. Start it from Windows Command Prompt:
-
-```cmd
-run_qa.bat
-```
-
-This launcher checks for Python 3.12+, runs `setup_native.py`, and starts the older GUI/application path. The native setup prepares the JOSM tested JAR and (unless `--gui-only` is used) Jython 2.7.3. Java and a working Osmium Tool must be available.
-
-This is a separate architecture from the recommended GUI Validation Bridge:
-
-- The **GUI bridge** asks the user to run JOSM Validator and save its Validation errors XML.
-- The **legacy pipeline** runs its automated JOSM/Jython validation path and downloads its configured HOT and third-pass rule sources.
-
-Do not use the GUI bootstrap as evidence that the legacy prerequisites are installed.
-
----
-
 ## Troubleshooting
 
 ### The first-launch setup does not complete
@@ -329,7 +288,7 @@ python -m pytest -q
 
 OSM QA Buddy is an unofficial tool under active development.
 
-- JOSM remains the validation authority in the recommended GUI workflow.
+- JOSM remains the validation authority.
 - QA Buddy reports evidence; it does not make mapping decisions.
 - Task attribution is geometric and may leave findings unassigned.
 - BetterWorkspace export is an optional review hand-off, not an edit or upload mechanism.

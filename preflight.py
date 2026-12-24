@@ -92,30 +92,6 @@ def validate_task_grid_input(tasks_path):
     return {"ok": all(c["ok"] for c in checks), "checks": checks}
 
 
-def validate_geojson_inputs(aoi_path, tasks_path):
-    """Backward-compatible validation for callers still supplying both files.
-
-    Project Boundary is informational only; Task Grid is the authoritative
-    extraction geometry. The boundary is still checked when supplied so older
-    callers get a useful diagnostic rather than silently ignoring a bad file.
-    """
-    checks = []
-    if aoi_path:
-        ok = bool(os.path.isfile(aoi_path) and os.access(aoi_path, os.R_OK))
-        checks.append({"ok": ok, "message": "Project Boundary file is readable." if ok else "Project Boundary file is missing or unreadable."})
-        if ok:
-            try:
-                _, aoi_features = _load_features(aoi_path)
-                _polygon_union(aoi_features, "Project Boundary")
-                checks.append({"ok": True, "message": "Project Boundary is valid polygon GeoJSON (informational only; Task Grid controls extraction)."})
-            except Exception as exc:
-                checks.append({"ok": False, "message": f"Project Boundary is invalid: {exc}"})
-
-    task_result = validate_task_grid_input(tasks_path)
-    checks.extend(task_result["checks"])
-    return {"ok": all(c["ok"] for c in checks), "checks": checks}
-
-
 def validate_pbf(pbf_path):
     if not pbf_path or not os.path.isfile(pbf_path) or not os.access(pbf_path, os.R_OK):
         return {"ok": False, "message": "Geofabrik PBF file is missing or unreadable."}
@@ -128,11 +104,8 @@ def validate_pbf(pbf_path):
     return {"ok": False, "message": f"Geofabrik PBF could not be read by Osmium: {detail}"}
 
 
-def validate_inputs(tasks_path, pbf_path=None, check_pbf=False, aoi_path=None):
+def validate_inputs(tasks_path, pbf_path=None, check_pbf=False):
     result = validate_task_grid_input(tasks_path)
-    if aoi_path:
-        result = validate_geojson_inputs(aoi_path, tasks_path)
-
     if check_pbf:
         pbf_result = validate_pbf(pbf_path)
         result["checks"].append(pbf_result)

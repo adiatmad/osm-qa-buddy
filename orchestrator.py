@@ -1,42 +1,19 @@
-import argparse
+"""Steps shared by the GUI pipeline: clip the data, match findings to tasks, record the run."""
 import hashlib
 import json
 import os
-import shutil
 import subprocess
-import time
-import urllib.request
-import zipfile
-from datetime import datetime, timezone
 from pathlib import Path
 
 from shapely import STRtree
 from shapely.geometry import Point, shape
 
-from preflight import normalize_task_grid_for_osmium, validate_inputs
+from preflight import normalize_task_grid_for_osmium, validate_inputs  # noqa: F401 (validate_inputs and generate_report: used by gui_pipeline)
 from report import generate_report
-from osmium_tool import OsmiumToolError, resolve_osmium
+from osmium_tool import resolve_osmium
 
 QA_BUDDY_VERSION = "0.1.0"
-JOSM_VERSION = "tested"
-JYTHON_VERSION = "2.7.3"
-HOT_RULES_URL = "https://josm.openstreetmap.de/josmfile?page=Rules/ValidatingBuildingsInHOTTMProjects&zip=1"
-THIRD_PASS_RULE_SOURCES = {
-    "mm_3rd_pass": {
-        "url": "https://raw.githubusercontent.com/MissingMaps/3rdPassJOSMRules/refs/heads/main/MM_3rdPassValidationRules.mapcss",
-        "type": "mapcss",
-        "filename": "MM_3rdPassValidationRules.mapcss",
-    },
-    "qa_tool_inspired": {
-        "url": "https://josm.openstreetmap.de/josmfile?page=Rules/QAToolInspiredValidations&zip=1",
-        "type": "zip",
-        "filename": "QAToolInspiredValidations.zip",
-    },
-}
 REPO_DIR = Path(__file__).resolve().parent
-TOOLS_DIR = REPO_DIR / "tools"
-JOSM_JAR = TOOLS_DIR / "josm-tested.jar"
-JYTHON_JAR = TOOLS_DIR / f"jython-{JYTHON_VERSION}.jar"
 WORK_DIR = os.environ.get("QABOT_WORK_DIR", str(REPO_DIR / "work"))
 
 
@@ -57,44 +34,18 @@ def _command_version(command):
         return f"unavailable: {exc}"
 
 
-def _check_native_toolchain():
-    missing = []
-    if shutil.which("java") is None:
-        missing.append("Java")
-    try:
-        osmium_path = resolve_osmium()
-    except OsmiumToolError as exc:
-        osmium_path = None
-        missing.append(str(exc))
-    if not JOSM_JAR.is_file():
-        missing.append(f"tools/{JOSM_JAR.name}")
-    if not JYTHON_JAR.is_file():
-        missing.append(f"tools/{JYTHON_JAR.name}")
-    if missing:
-        raise RuntimeError("Native prerequisites missing: " + "; ".join(missing) + ". Run setup_native.py after fixing the listed prerequisites.")
-    return osmium_path
-
-
-def write_run_metadata(tasks_path, pbf_path, output_path, run_started_utc, ram_gb, project_id=None, aoi_path=None, osmium_path=None):
+def write_run_metadata(tasks_path, pbf_path, output_path, run_started_utc, project_id=None, osmium_path=None):
     inputs = {}
     for label, path in (("task_grid", tasks_path), ("geofabrik_pbf", pbf_path)):
         stat = os.stat(path)
         inputs[label] = {"filename": os.path.basename(path), "size_bytes": stat.st_size, "sha256": _sha256(path)}
-    if aoi_path:
-        stat = os.stat(aoi_path)
-        inputs["project_boundary"] = {"filename": os.path.basename(aoi_path), "size_bytes": stat.st_size, "sha256": _sha256(aoi_path), "role": "informational_only"}
     resolved_project_id = str(project_id).strip() if project_id is not None else os.environ.get("QABOT_PROJECT_ID") or None
     metadata = {
         "qa_buddy_version": QA_BUDDY_VERSION,
         "project_id": resolved_project_id,
         "run_started_utc": run_started_utc,
-        "validation_engine": "JOSM headless validator",
         "extraction_geometry": "union_of_task_grid",
-        "java_xmx_gb": ram_gb,
         "toolchain": {
-            "josm_tested_version": JOSM_VERSION,
-            "jython_version": JYTHON_VERSION,
-            "java_runtime": _command_version(["java", "-version"]),
             "osmium_version": _command_version([osmium_path or resolve_osmium(), "--version"]),
         },
         "inputs": inputs,
@@ -112,65 +63,6 @@ def _update_run_metadata(path, **updates):
         Path(path).write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     except Exception as exc:
         print(f"  -> Warning: could not update run metadata: {exc}")
-
-
-def _download(url, destination):
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    print(f"[*] Downloading validator rules: {url}")
-    with urllib.request.urlopen(url, timeout=60) as response, open(destination, "wb") as output:
-        shutil.copyfileobj(response, output)
-
-
-def prepare_hot_rules():
-    extract_path = os.path.join(WORK_DIR, "hot_rules")
-    if os.path.isdir(extract_path) and any(filename.endswith(".mapcss") for _, _, files in os.walk(extract_path) for filename in files):
-        print("[*] HOT TM MapCSS rules already prepared.")
-        return extract_path
-    os.makedirs(extract_path, exist_ok=True)
-    zip_path = os.path.join(WORK_DIR, "hot_building_rules.zip")
-    print("[*] Downloading HOT TM MapCSS rules with Python 3...")
-    try:
-        with urllib.request.urlopen(HOT_RULES_URL, timeout=60) as response, open(zip_path, "wb") as output:
-            shutil.copyfileobj(response, output)
-        with zipfile.ZipFile(zip_path, "r") as zip_ref:
-            zip_ref.extractall(extract_path)
-    except Exception as exc:
-        raise RuntimeError(f"Could not prepare HOT TM MapCSS rules:\n{exc}") from exc
-    if not any(filename.endswith(".mapcss") for _, _, files in os.walk(extract_path) for filename in files):
-        raise RuntimeError("HOT TM MapCSS rules ZIP was downloaded, but no .mapcss rule file was found.")
-    print(f"  -> HOT TM MapCSS rules prepared in {extract_path}")
-    return extract_path
-
-
-def prepare_additional_third_pass_rules():
-    rules_dir = Path(WORK_DIR) / "external_rules"
-    rules_dir.mkdir(parents=True, exist_ok=True)
-    prepared = []
-    provenance = []
-    for rule_id, source in THIRD_PASS_RULE_SOURCES.items():
-        destination = rules_dir / source["filename"]
-        try:
-            if not destination.exists() or destination.stat().st_size == 0:
-                _download(source["url"], destination)
-            if source["type"] == "mapcss":
-                prepared.append(str(destination))
-                provenance.append({"id": rule_id, "url": source["url"], "type": source["type"], "filename": destination.name, "sha256": _sha256(destination)})
-                continue
-            extract_dir = rules_dir / rule_id
-            extract_dir.mkdir(parents=True, exist_ok=True)
-            with zipfile.ZipFile(str(destination), "r") as zip_ref:
-                zip_ref.extractall(str(extract_dir))
-            mapcss_files = sorted(str(path) for path in extract_dir.rglob("*.mapcss"))
-            if not mapcss_files:
-                raise RuntimeError("ZIP contains no .mapcss rule file")
-            prepared.extend(mapcss_files)
-            provenance.append({"id": rule_id, "url": source["url"], "type": source["type"], "filename": destination.name, "sha256": _sha256(destination), "mapcss_sha256": [{"filename": os.path.basename(path), "sha256": _sha256(path)} for path in mapcss_files]})
-        except Exception as exc:
-            raise RuntimeError(f"Could not prepare additional third-pass rules ({rule_id}):\n{exc}") from exc
-    print("[*] Additional third-pass MapCSS rules prepared:")
-    for path in prepared:
-        print("  -> " + path)
-    return prepared, provenance
 
 
 def _osmium_fileinfo(path, osmium_path=None):
@@ -201,24 +93,6 @@ def clip_pbf_with_osmium(tasks_geojson_path, regional_pbf_path, osmium_path=None
     Path(ready_marker).write_text(json.dumps(marker, indent=2), encoding="utf-8")
     print(f"  -> JOSM handoff ready marker: {ready_marker}")
     return output_osm_path
-
-
-def run_josm_qa_bot(ram_gb):
-    classpath = os.pathsep.join((str(JOSM_JAR), str(JYTHON_JAR)))
-    print(f"[*] Executing native JOSM {JOSM_VERSION} + Jython {JYTHON_VERSION} with -Xmx{ram_gb}g...")
-    print("    JOSM CrossingWays is a full-dataset spatial test; long periods without new log lines are expected.")
-    started = time.monotonic()
-    process = subprocess.Popen(["java", f"-Xmx{ram_gb}g", "-cp", classpath, "org.python.util.jython", str(REPO_DIR / "bot.py")], cwd=WORK_DIR)
-    last_heartbeat = started
-    while process.poll() is None:
-        time.sleep(30)
-        elapsed = int(time.monotonic() - started)
-        if elapsed - int(last_heartbeat - started) >= 30:
-            minutes, seconds = divmod(elapsed, 60)
-            print(f"    JOSM still running — elapsed {minutes}m {seconds:02d}s. Waiting for validator completion...")
-            last_heartbeat = time.monotonic()
-    if process.returncode != 0:
-        raise RuntimeError("bot.py execution failed. Check the live log for the failing validator.")
 
 
 def _normalize_severity(value):
@@ -270,59 +144,3 @@ def aggregate_errors_to_tasks(tasks_geojson_path, errors_geojson_path):
     print(f"  -> Unassigned findings: {len(error_points) - len(assigned_indexes)}")
     print(f"  -> Final Task Grid QA Summary saved to: {summary_path}")
     return summary_path
-
-
-def run_local_pipeline(pbf_path, tasks_path, output_dir=None, ram_gb=24, project_id=None, aoi_path=None):
-    os.makedirs(WORK_DIR, exist_ok=True)
-    if output_dir:
-        os.makedirs(output_dir, exist_ok=True)
-    osmium_path = _check_native_toolchain()
-    run_started_utc = datetime.now(timezone.utc).isoformat()
-    print("==================================================\n Starting OSM QA Buddy — 3rd Pass Validation\n==================================================")
-    preflight = validate_inputs(tasks_path, pbf_path, check_pbf=True, aoi_path=aoi_path)
-    for check in preflight["checks"]:
-        print(("PASS: " if check["ok"] else "FAIL: ") + check["message"])
-    if not preflight["ok"]:
-        raise RuntimeError("Pre-flight validation failed. Fix the selected input files and try again.")
-    metadata_path = os.path.join(WORK_DIR, "run_metadata.json")
-    write_run_metadata(tasks_path, pbf_path, metadata_path, run_started_utc, ram_gb, project_id=project_id, aoi_path=aoi_path, osmium_path=osmium_path)
-    for src, name in ((tasks_path, "project_tasks.geojson"), (pbf_path, "region.osm.pbf")):
-        dst = os.path.join(WORK_DIR, name)
-        if os.path.abspath(src) != os.path.abspath(dst):
-            shutil.copy2(src, dst)
-    tasks, pbf = (os.path.join(WORK_DIR, x) for x in ("project_tasks.geojson", "region.osm.pbf"))
-    sample_path = clip_pbf_with_osmium(tasks, pbf, osmium_path=osmium_path)
-    _update_run_metadata(metadata_path, extracted_dataset={"path": sample_path, "size_bytes": os.path.getsize(sample_path), "osmium_fileinfo": _osmium_fileinfo(sample_path, osmium_path)})
-    hot_rules_dir = prepare_hot_rules()
-    additional_rules, provenance = prepare_additional_third_pass_rules()
-    _update_run_metadata(metadata_path, rule_sources={"hot_rules_url": HOT_RULES_URL, "hot_rules_dir": hot_rules_dir, "additional_third_pass_rules": provenance})
-    run_josm_qa_bot(ram_gb)
-    errors = os.path.join(WORK_DIR, "qa_errors.geojson")
-    summary = aggregate_errors_to_tasks(tasks, errors)
-    report_path, map_path = os.path.join(WORK_DIR, "report.html"), os.path.join(WORK_DIR, "map.html")
-    generate_report(errors, summary, report_path, map_path, metadata_path)
-    if output_dir:
-        for name in ("qa_errors.geojson", "task_grid_qa_summary.geojson", "sample.osm", "sample.osm.ready.json", "report.html", "map.html", "run_metadata.json"):
-            src = os.path.join(WORK_DIR, name)
-            if os.path.exists(src):
-                shutil.copy2(src, os.path.join(output_dir, name))
-    print(f"[+] REPORT: {report_path}\n[+] MAP: {map_path}\n[+] METADATA: {metadata_path}\n[+] PIPELINE SUCCEEDED")
-
-
-def main():
-    parser = argparse.ArgumentParser(description="OSM QA Buddy native Windows pipeline")
-    parser.add_argument("pbf", help="Geofabrik OSM PBF")
-    parser.add_argument("tasks", help="HOT Task Grid GeoJSON")
-    parser.add_argument("output_dir")
-    parser.add_argument("--ram-gb", type=int, default=24)
-    parser.add_argument("--project-id", default=None)
-    args = parser.parse_args()
-    if not 1 <= args.ram_gb <= 128:
-        parser.error("--ram-gb must be between 1 and 128")
-    if args.project_id is not None and not str(args.project_id).isdigit():
-        parser.error("--project-id must be numeric")
-    run_local_pipeline(args.pbf, args.tasks, args.output_dir, args.ram_gb, project_id=args.project_id)
-
-
-if __name__ == "__main__":
-    main()

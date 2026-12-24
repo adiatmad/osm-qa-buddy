@@ -33,8 +33,8 @@ def test_task_aggregation_and_report():
             "qa_buddy_version": "0.1.0",
             "project_id": "63564",
             "run_started_utc": "2026-09-09T00:00:00+00:00",
-            "validation_engine": "JOSM headless validator",
-            "toolchain": {"josm_tested_version": "19613", "jython_version": "2.7.3", "java_runtime": "OpenJDK", "osmium_version": "osmium-tool"},
+            "validation_engine": "JOSM GUI Validator + native Validation errors XML export",
+            "toolchain": {"osmium_version": "osmium version 1.16.0"},
             "inputs": {"project_boundary": {"filename": "project-aoi.geojson", "size_bytes": 123, "sha256": "abc123"}},
             "human_review_required": True,
         }
@@ -77,7 +77,8 @@ def test_task_aggregation_and_report():
             assert "Tasks requiring review" in html
             assert "Unique OSM objects" in html
             assert "Human review required" in html
-            assert "JOSM tested version: 19613" in html
+            assert "Osmium: osmium version 1.16.0" in html
+            assert "Jython" not in html and "Java" not in html
             assert "63564" in html
             assert "abc123" in html
             assert "BADIMAGERY" in map_html

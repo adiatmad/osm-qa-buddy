@@ -148,9 +148,8 @@ headless validator tests, instantiate JOSM `Test` classes, or duplicate rule
 logic. If a project requires specific MapCSS sources, configure those sources
 in JOSM before running validation.
 
-The old headless path remains available as a regression/development baseline.
-The GUI bridge is the path to use when the validation stage must be performed
-through normal JOSM GUI validation and its native XML export.
+Until 24 December 2026 there was also an automatic version without the JOSM
+window. It is in the Git history before that date.
 
 ## Current validation status
 

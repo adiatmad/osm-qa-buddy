@@ -64,7 +64,6 @@ def prepare_gui_run(pbf_path, tasks_path, output_dir, project_id=None):
         pbf_path,
         metadata_path,
         run_started_utc,
-        ram_gb=None,
         project_id=project_id,
     )
     c["update_run_metadata"](

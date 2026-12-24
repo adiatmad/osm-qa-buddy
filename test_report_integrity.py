@@ -7,6 +7,21 @@ from report import generate_report
 
 
 class ReportIntegrityTest(unittest.TestCase):
+    def test_text_from_osm_cannot_end_the_script_of_the_map(self):
+        """A name such as </script> left the whole map blank."""
+        text = "name=</script><!--<script>"
+        finding = {"type": "Feature", "geometry": {"type": "Point", "coordinates": [0, 0]}, "properties": {"rule": "TagChecker", "message": text}}
+        task = {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[-1, -1], [1, -1], [1, 1], [-1, -1]]]}, "properties": {"taskId": text}}
+        with tempfile.TemporaryDirectory() as tmp:
+            errors, tasks, report, page = (Path(tmp) / name for name in ("e.json", "t.json", "r.html", "m.html"))
+            errors.write_text(json.dumps({"type": "FeatureCollection", "features": [finding]}), encoding="utf-8")
+            tasks.write_text(json.dumps({"type": "FeatureCollection", "features": [task]}), encoding="utf-8")
+            generate_report(errors, tasks, report, page)
+            html = page.read_text(encoding="utf-8")
+        self.assertEqual(html.count("</script>"), 2)
+        line = next(line for line in html.splitlines() if line.startswith("const errors = "))
+        self.assertEqual(json.loads(line.removeprefix("const errors = ").rstrip(";"))["features"][0]["properties"]["message"], text)
+
     def test_report_counts_raw_unique_findings_including_unassigned(self):
         point = lambda x, y: {
             "type": "Feature",

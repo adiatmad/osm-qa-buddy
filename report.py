@@ -43,6 +43,11 @@ def _center(*feature_collections):
     return center, zoom
 
 
+def _script_json(value):
+    """JSON for a script tag. A text from OSM can hold </script>, which would end it."""
+    return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c")
+
+
 def _write_map(errors, tasks, output_path):
     center, zoom = _center(errors, tasks)
     html = f'''<!doctype html>
@@ -52,8 +57,8 @@ def _write_map(errors, tasks, output_path):
 </head><body><div id="map"></div>
 <script src="{LEAFLET_JS}"></script>
 <script>
-const errors = {json.dumps(errors, ensure_ascii=False)};
-const tasks = {json.dumps(tasks, ensure_ascii=False)};
+const errors = {_script_json(errors)};
+const tasks = {_script_json(tasks)};
 const map = L.map('map').setView({json.dumps(center)}, {zoom});
 L.tileLayer('{TILES}', {{maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'}}).addTo(map);
 function taskStyle(feature) {{
@@ -79,7 +84,7 @@ const taskLayer = L.geoJSON(tasks, {{
         ? '<br><b>Action:</b> Review the imagery first, then review '+findings+' QA finding(s) for this task.'
         : '<br><b>Action:</b> Please review the imagery and confirm whether the task can reasonably be mapped.';
     }}
-    layer.bindPopup('<b>Task:</b> '+id+'<br><b>Status:</b> '+escapeHtml(status)+'<br><b>Findings:</b> '+findings+'<br><b>Unique findings:</b> '+uniqueFindings+'<br><b>Unique OSM objects:</b> '+objects+'<br><b>Rules:</b> '+escapeHtml(rules)+'<br><b>Errors:</b> '+(p.qa_error_count||0)+'<br><b>Warnings:</b> '+(p.qa_warning_count||0)+statusNote);
+    layer.bindPopup('<b>Task:</b> '+escapeHtml(id)+'<br><b>Status:</b> '+escapeHtml(status)+'<br><b>Findings:</b> '+findings+'<br><b>Unique findings:</b> '+uniqueFindings+'<br><b>Unique OSM objects:</b> '+objects+'<br><b>Rules:</b> '+escapeHtml(rules)+'<br><b>Errors:</b> '+(p.qa_error_count||0)+'<br><b>Warnings:</b> '+(p.qa_warning_count||0)+statusNote);
   }}
 }}).addTo(map);
 const errorLayer = L.geoJSON(errors, {{
